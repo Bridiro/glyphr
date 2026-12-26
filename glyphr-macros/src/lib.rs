@@ -1,63 +1,39 @@
-mod config;
-mod generator;
-mod macro_parser;
-mod renderer;
+//! The macro behind `glyphr::font!`. Use it through [glyphr](https://docs.rs/glyphr).
 
-#[cfg(feature = "toml")]
-mod toml_parser;
+mod bake;
+mod input;
+mod raster;
 
+use input::Input;
 use proc_macro::TokenStream;
+use quote::quote;
 use syn::parse_macro_input;
 
-use macro_parser::FontConfig;
-
-/// Macro used to generate a font with data direcly in the code
+/// `glyphr::font!` without the path of glyphr, which comes first here.
+#[doc(hidden)]
 #[proc_macro]
-pub fn generate_font(input: TokenStream) -> TokenStream {
-    let font_input: FontConfig = parse_macro_input!(input as FontConfig);
-
-    let rendered = renderer::render(font_input);
-
-    match rendered.parse() {
-        Ok(parsed) => parsed,
-        Err(e) => {
-            panic!("Failed to generate font: {e}")
+pub fn font_from(tokens: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(tokens as Input);
+    let folder = std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default();
+    let path = std::path::Path::new(&folder).join(input.path.value());
+    let font = std::fs::read(&path)
+        .map_err(|error| {
+            let message = format!("cannot read {}: {error}", path.display());
+            syn::Error::new(input.path.span(), message)
+        })
+        .and_then(|file| bake::bake(&file, &input));
+    match font {
+        Ok(font) => {
+            let glyphr = &input.glyphr;
+            let path = path.to_string_lossy();
+            quote! {{
+                // Makes cargo rebuild when the file changes. It does not end up in the program.
+                const _: &[u8] = ::core::include_bytes!(#path);
+                use #glyphr::__private as __glyphr;
+                #font
+            }}
+            .into()
         }
-    }
-}
-
-/// The underlying process is the same as `generate_font!` macro, but can do more at the same time by
-/// specifing fonts in a `toml` file as specified in `README.md`
-#[cfg(feature = "toml")]
-#[proc_macro]
-pub fn generate_fonts_from_toml(input: TokenStream) -> TokenStream {
-    use std::fs;
-    use syn::LitStr;
-    use toml;
-
-    let file_path = parse_macro_input!(input as LitStr);
-    let path_str = file_path.value();
-    let content = match fs::read_to_string(&path_str) {
-        Ok(content) => content,
-        Err(err) => {
-            return syn::Error::new_spanned(
-                file_path,
-                format!("Failed to read file '{path_str}': {err}"),
-            )
-            .to_compile_error()
-            .into();
-        }
-    };
-    let mut toml_input: toml_parser::TomlConfig =
-        toml::from_str(&content).expect("Could not parse toml file");
-    toml_input.relativize_paths(&path_str);
-
-    let rendered = renderer::render(toml_input);
-
-    match rendered.parse() {
-        Ok(parsed) => parsed,
-        Err(e) => {
-            panic!("Failed to generate font: {e}")
-        }
+        Err(error) => error.into_compile_error().into(),
     }
 }

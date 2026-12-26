@@ -1,6 +1,6 @@
 /target
 Cargo.lock
-fonts
+/fonts
 dhat-heap.json
 flamegraph.svg
-benchmarking
+/benchmarking

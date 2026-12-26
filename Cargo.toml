@@ -1,12 +1,10 @@
 [workspace]
-members = ["glyphr", "glyphr-macros", "glyphr-types"]
-resolver = "2"
+members = ["glyphr", "glyphr-macros"]
+resolver = "3"
 
 [workspace.package]
 authors = ["Alessandro Bridi <ale.bridi15@gmail.com>"]
 license = "Apache-2.0"
 edition = "2024"
 repository = "https://github.com/Bridiro/glyphr"
-
-[profile.release]
-debug = true
+rust-version = "1.85"

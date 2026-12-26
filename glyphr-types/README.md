@@ -1,1 +1,0 @@
-# Glyphr shared types

@@ -1,7 +1,9 @@
 # Glyphr
 
-This is a workspace that contains all glyphr-related crates.
+Beautiful, fast text for embedded displays. Start from the [glyphr README](glyphr/README.md).
 
-## Structure
-- **glyphr**: main crate, handles the rendering to custom targets (you only need to add this to your crate)
-- **glyphr-macros**: this is a `proc-macro` crate. Handles the font generation for **glyphr**
+- **glyphr**: draws the text. This is the only crate you need to add.
+- **glyphr-macros**: the `font!` macro, which draws the letters at compile time.
+
+The font used by the examples and tests is [Inter](https://github.com/rsms/inter), under the
+[SIL Open Font License](glyphr/fonts/Inter-LICENSE).
