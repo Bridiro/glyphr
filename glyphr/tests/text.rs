@@ -114,6 +114,49 @@ fn scaled_glyphs_match_freetype() {
     }
 }
 
+/// `len` pixels from `start`, scaled: the screen pixels under each and how much they cover it.
+fn shares(start: i32, len: u32, ratio: f64, screen: i32) -> Vec<Vec<(usize, f64)>> {
+    let edge = |i: i32| f64::from(start + i) * ratio - f64::from(screen);
+    let share = |i| {
+        let (start, end) = (edge(i), edge(i + 1));
+        let pixels = start as usize..end.ceil() as usize;
+        let len = |p: usize| end.min(p as f64 + 1.0) - start.max(p as f64);
+        pixels.map(|p| (p, len(p))).collect()
+    };
+    (0..len as i32).map(share).collect()
+}
+
+#[test]
+fn scaling_averages_the_area() {
+    static FONT: Font = font!("fonts/Inter-Bold.ttf", em(50), "Wg8%");
+    let (mut baked, mut scaled) = ([0; 100 * 100], [0; 200 * 200]);
+    for text in ["W", "g", "8", "%"] {
+        let label = FONT.text(text);
+        let full = label.mask(&mut baked).unwrap();
+        for em in [7, 13, 16, 31, 40, 49, 51, 128] {
+            // Cut to 16 fractional bits, as in the library.
+            let ratio = f64::from((u32::from(em) << 16) / 50) / 65536.0;
+            let mask = label.em(em).mask(&mut scaled).unwrap();
+            let mut average = vec![0.0; mask.alpha.len()];
+            let columns = shares(full.x, full.width, ratio, mask.x);
+            let rows = shares(full.y, full.height, ratio, mask.y);
+            for (row, line) in rows.iter().zip(full.alpha.chunks(full.width as usize)) {
+                for (column, alpha) in columns.iter().zip(line) {
+                    for ((y, height), (x, width)) in
+                        row.iter().flat_map(|y| column.iter().map(move |x| (y, x)))
+                    {
+                        average[y * mask.width as usize + x] += f64::from(*alpha) * width * height;
+                    }
+                }
+            }
+            for (ours, exact) in mask.alpha.iter().zip(&average) {
+                let error = (f64::from(*ours) - exact).abs();
+                assert!(error < 4.0, "{text} {em}: {ours} instead of {exact}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_baked_size_is_not_scaled() {
     let label = EXACT.text("HELLO").at(5, 50);
@@ -131,7 +174,7 @@ fn scaling_keeps_the_ink() {
 
 #[test]
 fn glyphs_wider_than_a_strip_have_no_seam() {
-    // The bar of "T" is a full row of opaque pixels, across columns 256, 512 and so on.
+    // The bar of "T" is a full row of opaque pixels, across columns 128, 256 and so on.
     let label = ONE.text("T").em(1000);
     let Bounds { x, y, width, .. } = label.bounds();
     assert!(width > 512);
@@ -199,6 +242,18 @@ fn unknown_characters_are_skipped() {
     let nothing = EXACT.text("€");
     assert_eq!((nothing.width(), nothing.spans().count()), (0, 0));
     assert_eq!(nothing.mask(&mut []).unwrap().alpha, []);
+}
+
+#[test]
+fn text_without_ink_has_empty_bounds() {
+    let label = EXACT.text("  ").align(Center, Top).at(50, 20);
+    let empty = Bounds {
+        x: 50,
+        y: 20,
+        width: 0,
+        height: 0,
+    };
+    assert_eq!(label.bounds(), empty);
 }
 
 #[test]

@@ -48,8 +48,9 @@ pub struct Size {
     /// Em size in 1/64 of a pixel.
     pub em: u32,
     pub glyphs: &'static [Glyph],
-    /// Run-length coded coverage: the high nibble is the length of the run, the low one its
-    /// opacity. A length of 0 means the length is in the next byte.
+    /// Run-length coded coverage. Each different row has a byte that says how many times it is
+    /// there, and then its runs: the high nibble is the length of the run, the low one its opacity.
+    /// A length of 0 means the length is in the next byte.
     pub bitmaps: &'static [u8],
 }
 

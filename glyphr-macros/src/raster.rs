@@ -155,12 +155,19 @@ impl OutlinePen for Edges {
 }
 
 /// Run-length coding, as described in `glyphr::__private::Size`.
-pub fn encode(levels: &[u8], out: &mut Vec<u8>) {
-    for run in levels.chunk_by(|a, b| a == b) {
-        for part in run.chunks(255) {
-            match part.len() {
-                len @ 1..=15 => out.push((len as u8) << 4 | run[0]),
-                len => out.extend([run[0], len as u8]),
+pub fn encode(levels: &[u8], width: usize, out: &mut Vec<u8>) {
+    let rows: Vec<&[u8]> = levels.chunks(width.max(1)).collect();
+    for same in rows
+        .chunk_by(|a, b| a == b)
+        .flat_map(|rows| rows.chunks(255))
+    {
+        out.push(same.len() as u8);
+        for run in same[0].chunk_by(|a, b| a == b) {
+            for part in run.chunks(255) {
+                match part.len() {
+                    len @ 1..=15 => out.push((len as u8) << 4 | run[0]),
+                    len => out.extend([run[0], len as u8]),
+                }
             }
         }
     }
@@ -254,8 +261,16 @@ mod tests {
         let mut out = Vec::new();
         encode(
             &[&[0; 15][..], &[15; 16], &[3; 256], &[7]].concat(),
+            288,
             &mut out,
         );
-        assert_eq!(out, [0xf0, 15, 16, 3, 255, 0x13, 0x17]);
+        assert_eq!(out, [1, 0xf0, 15, 16, 3, 255, 0x13, 0x17]);
+        out.clear();
+        encode(
+            &[&[[1, 2]; 256][..], &[[2, 2]]].concat().concat(),
+            2,
+            &mut out,
+        );
+        assert_eq!(out, [255, 0x11, 0x12, 1, 0x11, 0x12, 1, 0x22]);
     }
 }

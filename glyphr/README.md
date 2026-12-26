@@ -76,7 +76,7 @@ With Inter, `px(40)` is the same size as `em(33)`.
 
 A size listed in `font!` is copied as it is. Any other size is scaled from the closest bigger one:
 
-- It takes about 4 to 8 times as long to draw.
+- It takes about 2 to 5 times as long to draw.
 - It is a little softer, most of all just below a baked size. At half a baked size or less it is
   close to perfect.
 - Above the biggest baked size, text is enlarged and gets blurry.

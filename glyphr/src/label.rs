@@ -1,5 +1,5 @@
 use crate::font::{Data, Layout, MAX_SIZE, Size};
-use crate::spans::{Placed, Spans};
+use crate::spans::{Placed, Spans, draw};
 use core::fmt;
 
 /// Which part of the text sits on the x coordinate.
@@ -116,21 +116,7 @@ impl<'a> Label<'a> {
     /// The smallest rectangle that holds every pixel of the label.
     #[must_use]
     pub fn bounds(&self) -> Bounds {
-        let mut all: Option<[i32; 4]> = None;
-        for glyph in self.placed().filter(|glyph| !glyph.is_empty()) {
-            let [l, t, r, b] = glyph.edges();
-            all = Some(match all {
-                Some(a) => [a[0].min(l), a[1].min(t), a[2].max(r), a[3].max(b)],
-                None => [l, t, r, b],
-            });
-        }
-        let [l, t, r, b] = all.unwrap_or([self.x, self.y, self.x, self.y]);
-        Bounds {
-            x: l,
-            y: t,
-            width: (r - l).unsigned_abs(),
-            height: (b - t).unsigned_abs(),
-        }
+        self.measure().1
     }
 
     /// The label as horizontal lines of pixels, computed one at a time: no buffer needed.
@@ -138,7 +124,11 @@ impl<'a> Label<'a> {
     /// Spans can lie outside your screen. [`Span::clip`](crate::Span::clip) cuts them to it.
     #[must_use]
     pub fn spans(&self) -> Spans<'a> {
-        Spans::new(self.placed())
+        let units = match self.horizontal {
+            AlignH::Left => 0,
+            _ => self.units(),
+        };
+        Spans::new(self.placed(units))
     }
 
     /// The whole label as one opacity map with a byte per pixel, written at the start of `buffer`.
@@ -151,29 +141,16 @@ impl<'a> Label<'a> {
     /// [`BufferTooSmall`] if the [`bounds`](Label::bounds) have more pixels than `buffer` has
     /// bytes. Nothing is written in that case.
     pub fn mask<'b>(&self, buffer: &'b mut [u8]) -> Result<Mask<'b>, BufferTooSmall> {
-        let Bounds {
-            x,
-            y,
-            width,
-            height,
-        } = self.bounds();
-        let needed = (width as usize).saturating_mul(height as usize);
+        let (glyphs, bounds) = self.measure();
+        let needed = (bounds.width as usize).saturating_mul(bounds.height as usize);
         let alpha = buffer.get_mut(..needed).ok_or(BufferTooSmall { needed })?;
         alpha.fill(0);
-        self.spans().for_each(|span| {
-            let start = (span.y - y) as usize * width as usize + (span.x - x) as usize;
-            if let Some(pixels) = alpha.get_mut(start..start + span.len as usize) {
-                // Kerned letters can share a pixel: the more opaque one wins.
-                for a in pixels {
-                    *a = (*a).max(span.alpha);
-                }
-            }
-        });
+        draw(glyphs, &bounds, alpha);
         Ok(Mask {
-            x,
-            y,
-            width,
-            height,
+            x: bounds.x,
+            y: bounds.y,
+            width: bounds.width,
+            height: bounds.height,
             alpha,
         })
     }
@@ -188,13 +165,13 @@ impl<'a> Label<'a> {
         Scale((self.em << 16) / u32::from(self.data.units_per_em.max(1)))
     }
 
-    /// The glyphs of the label, at whole-pixel pens.
-    fn placed(&self) -> Placed<'a> {
+    /// The glyphs of a label that is `units` wide, at whole-pixel pens.
+    fn placed(&self, units: i32) -> Placed<'a> {
         let scale = self.scale();
         let x = match self.horizontal {
             AlignH::Left => self.x,
-            AlignH::Center => self.x - scale.px(self.units()) / 2,
-            AlignH::Right => self.x - scale.px(self.units()),
+            AlignH::Center => self.x - scale.px(units) / 2,
+            AlignH::Right => self.x - scale.px(units),
         };
         let y = match self.vertical {
             AlignV::Top => self.y + scale.px(self.data.cap_height.into()),
@@ -211,6 +188,36 @@ impl<'a> Label<'a> {
             x,
             y,
         }
+    }
+
+    /// The glyphs and their bounds, reading the text only once.
+    fn measure(&self) -> (Placed<'a>, Bounds) {
+        // The width is known at the end, until then the text starts at x.
+        let mut glyphs = self.placed(0);
+        let mut all: Option<[i32; 4]> = None;
+        for glyph in glyphs.by_ref().filter(|glyph| !glyph.is_empty()) {
+            let [l, t, r, b] = glyph.edges();
+            all = Some(match all {
+                Some(a) => [a[0].min(l), a[1].min(t), a[2].max(r), a[3].max(b)],
+                None => [l, t, r, b],
+            });
+        }
+        let placed = self.placed(glyphs.layout.pen);
+        let bounds = match all {
+            Some([l, t, r, b]) => Bounds {
+                x: l - self.x + placed.x,
+                y: t,
+                width: (r - l).unsigned_abs(),
+                height: (b - t).unsigned_abs(),
+            },
+            None => Bounds {
+                x: self.x,
+                y: self.y,
+                width: 0,
+                height: 0,
+            },
+        };
+        (placed, bounds)
     }
 
     /// The smallest baked size that is big enough, or the biggest one.

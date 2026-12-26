@@ -238,7 +238,7 @@ fn bake_size(
         let start = bitmaps.len() as u32;
         let (width, height) = (drawn.width as u16, drawn.height as u16);
         let (left, top) = (drawn.left as i16, drawn.top as i16);
-        encode(&drawn.levels, &mut bitmaps);
+        encode(&drawn.levels, drawn.width, &mut bitmaps);
         glyphs.push(quote! {
             __glyphr::Glyph {
                 start: #start,
